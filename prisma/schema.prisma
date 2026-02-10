@@ -1,0 +1,427 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// USER CONTEXT - Authentication & Profiles
+// ============================================================================
+
+model User {
+  id            String    @id @default(uuid())
+  email         String    @unique
+  emailVerified DateTime?
+  displayName   String
+  bio           String?
+  avatarUrl     String?
+  passwordHash  String?
+  
+  // Settings
+  publicProfile     Boolean @default(false)
+  shareByDefault    Boolean @default(false)
+  notificationsEnabled Boolean @default(true)
+  language          String  @default("en")
+  timezone          String  @default("UTC")
+  
+  // Nutrition Goals (JSON)
+  nutritionGoals Json?
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  lastLoginAt DateTime?
+  
+  // Relations
+  accounts       Account[]
+  sessions       Session[]
+  meals          Meal[]
+  dailySummaries DailySummary[]
+  weeklySummaries WeeklySummary[]
+  aiReports      AIReport[]
+  feedItems      FeedItem[]
+  reactions      Reaction[]
+  events         DomainEvent[]
+  
+  @@map("users")
+}
+
+model Account {
+  id                String  @id @default(uuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+model Session {
+  id           String   @id @default(uuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verification_tokens")
+}
+
+// ============================================================================
+// NUTRITION CONTEXT - Meals & Analysis
+// ============================================================================
+
+enum MealType {
+  BREAKFAST
+  LUNCH
+  DINNER
+  SNACK
+}
+
+enum MealStatus {
+  PENDING_ANALYSIS
+  ANALYZED
+  CONFIRMED
+  DISCARDED
+}
+
+model Meal {
+  id        String   @id @default(uuid())
+  userId    String
+  imageId   String
+  analysisId String?
+  
+  consumedAt DateTime
+  mealType   MealType
+  status     MealStatus @default(PENDING_ANALYSIS)
+  
+  // Denormalized nutrition data (from analysis)
+  nutrition  Json?
+  
+  // Manual adjustments
+  manualAdjustments Json?
+  
+  // Sharing
+  shared     Boolean   @default(false)
+  sharedAt   DateTime?
+  feedItemId String?
+  
+  source     String    @default("camera") // camera, manual, import
+  
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  
+  // Relations
+  user       User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  analysis   NutritionalAnalysis?
+  feedItem   FeedItem?
+  auditLogs  MealAuditLog[]
+  
+  @@index([userId, consumedAt(sort: Desc)])
+  @@index([status])
+  @@map("meals")
+}
+
+enum AnalysisStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+}
+
+model NutritionalAnalysis {
+  id      String   @id @default(uuid())
+  mealId  String   @unique
+  imageId String
+  
+  status  AnalysisStatus @default(PENDING)
+  
+  // AI Detection Results (JSON)
+  detectedItems   Json?
+  totalNutrition  Json?
+  estimatedPortion Json?
+  confidence      Float?
+  warnings        Json?
+  
+  // AI Metadata
+  provider        String?
+  modelVersion    String?
+  promptVersion   String?
+  tokensUsed      Int?
+  latencyMs       Int?
+  
+  // Timestamps
+  requestedAt DateTime  @default(now())
+  startedAt   DateTime?
+  completedAt DateTime?
+  
+  // Error handling
+  error       Json?
+  retryCount  Int       @default(0)
+  
+  // Relations
+  meal        Meal      @relation(fields: [mealId], references: [id], onDelete: Cascade)
+  foodItems   FoodItem[]
+  
+  @@index([status])
+  @@map("nutritional_analyses")
+}
+
+model FoodItem {
+  id         String @id @default(uuid())
+  analysisId String
+  
+  name       String
+  category   String
+  confidence Float
+  
+  // Portion & Nutrition (JSON)
+  portion    Json
+  nutrition  Json
+  
+  // Optional bounding box for UI
+  boundingBox Json?
+  
+  analysis   NutritionalAnalysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+  
+  @@map("food_items")
+}
+
+// ============================================================================
+// ANALYTICS CONTEXT - Summaries & Reports
+// ============================================================================
+
+model DailySummary {
+  id     String   @id @default(uuid())
+  userId String
+  date   DateTime @db.Date
+  
+  // Totals
+  totalMeals   Int
+  totalCalories Float
+  totalProtein Float
+  totalCarbs   Float
+  totalFat     Float
+  
+  // Breakdown by meal type (JSON)
+  byMealType Json?
+  byHour     Json?
+  
+  // Goals
+  calorieGoal     Float?
+  achieved        Boolean @default(false)
+  percentComplete Float   @default(0)
+  
+  calculatedAt DateTime @default(now())
+  version      Int      @default(1)
+  
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@unique([userId, date])
+  @@map("daily_summaries")
+}
+
+model WeeklySummary {
+  id        String   @id @default(uuid())
+  userId    String
+  weekStart DateTime @db.Date
+  weekEnd   DateTime @db.Date
+  
+  // Totals
+  totalMeals    Int
+  totalCalories Float
+  totalProtein  Float
+  totalCarbs    Float
+  totalFat      Float
+  
+  // Averages
+  avgCaloriesPerDay Float
+  avgProteinPerDay  Float
+  avgCarbsPerDay    Float
+  avgFatPerDay      Float
+  
+  // Trends (JSON timeseries)
+  caloriesTimeseries Json?
+  macrosTimeseries   Json?
+  
+  // Insights (JSON)
+  insights Json?
+  
+  calculatedAt DateTime @default(now())
+  
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@unique([userId, weekStart])
+  @@map("weekly_summaries")
+}
+
+enum ReportType {
+  WEEKLY
+  MONTHLY
+}
+
+model AIReport {
+  id         String     @id @default(uuid())
+  userId     String
+  reportType ReportType
+  
+  periodStart DateTime
+  periodEnd   DateTime
+  
+  // Report content (JSON)
+  summary         String
+  healthScore     Json
+  patterns        Json?
+  recommendations Json?
+  
+  // AI Metadata
+  provider     String
+  modelVersion String
+  tokensUsed   Int?
+  confidence   Float?
+  
+  generatedAt DateTime @default(now())
+  
+  // User feedback
+  userFeedback Json?
+  
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@index([userId, periodStart])
+  @@map("ai_reports")
+}
+
+// ============================================================================
+// SOCIAL CONTEXT - Feed & Engagement
+// ============================================================================
+
+model FeedItem {
+  id      String  @id @default(uuid())
+  userId  String
+  mealId  String  @unique
+  
+  caption        String?
+  hideNutrition  Boolean @default(false)
+  
+  // Engagement counters (denormalized)
+  likesCount     Int     @default(0)
+  commentsCount  Int     @default(0)
+  savesCount     Int     @default(0)
+  
+  sharedAt  DateTime  @default(now())
+  deletedAt DateTime? // soft delete
+  
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  meal      Meal       @relation(fields: [mealId], references: [id], onDelete: Cascade)
+  reactions Reaction[]
+  
+  @@index([sharedAt(sort: Desc)])
+  @@index([deletedAt])
+  @@map("feed_items")
+}
+
+enum ReactionType {
+  LIKE
+  // Future: LOVE, INSPIRING, etc.
+}
+
+model Reaction {
+  id         String       @id @default(uuid())
+  feedItemId String
+  userId     String
+  type       ReactionType @default(LIKE)
+  
+  createdAt DateTime @default(now())
+  
+  feedItem FeedItem @relation(fields: [feedItemId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@unique([feedItemId, userId, type])
+  @@map("reactions")
+}
+
+// ============================================================================
+// AUDIT & EVENTS
+// ============================================================================
+
+model MealAuditLog {
+  id        String   @id @default(uuid())
+  mealId    String
+  userId    String
+  action    String
+  changes   Json?
+  timestamp DateTime @default(now())
+  
+  meal Meal @relation(fields: [mealId], references: [id], onDelete: Cascade)
+  
+  @@index([mealId])
+  @@map("meal_audit_logs")
+}
+
+model DomainEvent {
+  id            String   @id @default(uuid())
+  eventType     String
+  aggregateId   String
+  aggregateType String
+  payload       Json
+  metadata      Json
+  occurredAt    DateTime @default(now())
+  processedAt   DateTime?
+  
+  userId String?
+  user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+  
+  @@index([eventType])
+  @@index([processedAt])
+  @@index([occurredAt])
+  @@map("domain_events")
+}
+
+// ============================================================================
+// AI SERVICE AUDIT
+// ============================================================================
+
+model AIAuditLog {
+  id        String   @id @default(uuid())
+  userId    String?
+  operation String
+  provider  String
+  model     String
+  
+  request  Json
+  response Json?
+  error    Json?
+  
+  tokensUsed Int?
+  latencyMs  Int?
+  cost       Float?
+  
+  timestamp DateTime @default(now())
+  
+  @@index([timestamp])
+  @@index([provider, operation])
+  @@map("ai_audit_logs")
+}

@@ -1,0 +1,58 @@
+{
+  "name": "NutriVision - AI Nutrition Tracking",
+  "short_name": "NutriVision",
+  "description": "Track your nutrition by taking photos of your meals. AI-powered food recognition.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#22c55e",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "/screenshot-1.png",
+      "sizes": "540x720",
+      "type": "image/png"
+    }
+  ],
+  "categories": ["health", "lifestyle", "food"],
+  "shortcuts": [
+    {
+      "name": "Capture Meal",
+      "short_name": "Capture",
+      "description": "Take a photo of your meal",
+      "url": "/capture",
+      "icons": [
+        {
+          "src": "/icon-camera-96.png",
+          "sizes": "96x96"
+        }
+      ]
+    },
+    {
+      "name": "View History",
+      "short_name": "History",
+      "description": "View your meal history",
+      "url": "/history",
+      "icons": [
+        {
+          "src": "/icon-history-96.png",
+          "sizes": "96x96"
+        }
+      ]
+    }
+  ]
+}
